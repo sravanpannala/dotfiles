@@ -219,11 +219,17 @@ fi
 # cost an extra 0.28 s on every interactive shell for no effect — don't add it
 # back. `echo $NVM_DIR` / `type nvm` to confirm it's already there.
 
-# pyenv. Note the interpreter is pinned to the system python (`pyenv global
-# system`) because pyenv's python3 lacks python-dbus, which broke waydroid.
-export PYENV_ROOT="$HOME/.pyenv"
-[[ -d $PYENV_ROOT/bin ]] && path=("$PYENV_ROOT/bin" $path)
-command -v pyenv >/dev/null && eval "$(pyenv init - zsh)"
+# pyenv: REMOVED 2026-08-09 in favour of uv, which is now used for everything
+# Python. `pyenv init` cost 35 ms per shell to insert a shims dir that only
+# forwarded to the system interpreter anyway (`pyenv global` was `system`).
+#
+# ~/.pyenv is deliberately left on disk (966M, versions 3.9.13/3.12.12/3.13.12)
+# because Documents/Research/LG_Q1_Task1_2/.venv is built against
+# ~/.pyenv/versions/3.12.12 and would break if the tree were deleted. Venvs use
+# absolute paths, so they keep working without this init; only the shims are gone.
+# To restore temporarily:  export PYENV_ROOT=$HOME/.pyenv
+#                          path=($PYENV_ROOT/bin $path); eval "$(pyenv init - zsh)"
+# See ~/Documents/claude/zsh-config-review.md for the full removal recipe.
 
 # conda: `conda activate` needs the shell function, not just condabin on $PATH.
 # Sourced once — the file used to appear twice, costing 0.14 s per shell.
