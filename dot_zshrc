@@ -141,6 +141,24 @@ source /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zs
 # Others available in highlighters/: cursor, line, pattern, regexp, root.
 ZSH_HIGHLIGHT_HIGHLIGHTERS=(main brackets)
 
+# Colours are deliberately left as the plugin's defaults, which use ANSI *names*
+# (fg=blue, fg=green, …). The terminal's Catppuccin Mocha palette remaps ANSI
+# 0-15, so those names already render as exact Catppuccin colours — hardcoding
+# hex would be strictly WORSE here, because byobu's tmux advertises only `256`
+# in client_termfeatures (no RGB), so 24-bit values get downsampled to the
+# 256-colour cube. `tmux display -p '#{client_termfeatures}'` to re-check.
+# The bracket levels are all ",bold" while main's uses of the same colours
+# mostly aren't, which is what keeps depth-4 yellow distinct from a quoted
+# string or a reserved word.
+#
+# One exception, and it only matters because interactive_comments is enabled
+# above: the default comment style is fg=black,bold, which on Mocha resolves to
+# Surface2 #585b70 on Base #1e1e2e — a 2.46:1 contrast ratio, under even WCAG's
+# 3:1 floor. 103 (#8787af) measures 4.78:1 on Mocha and still 3.04:1 on Latte,
+# is blue-tinted to match Catppuccin's greys, and being a real 256 index it
+# survives byobu untouched. Revert with: unset 'ZSH_HIGHLIGHT_STYLES[comment]'
+ZSH_HIGHLIGHT_STYLES[comment]='fg=103'
+
 # "Command not found" helpers (Arch): pkgfile suggests the owning package,
 # find-the-command additionally offers to install/run it.
 # https://wiki.archlinux.org/index.php/Pkgfile#.22Command_not_found.22_hook
