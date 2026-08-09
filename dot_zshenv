@@ -16,30 +16,9 @@ export ICECC_VERSION=~/Sync/software/linux/toolchain/5f0fc89a2052a05362acd316371
 export CHROOT=$HOME/chroot
 export GPGKEY=8AD2DB862F3CA7B90B9CAF578B7B0A2203562CF6
 
-# nvm, lazily. `init-nvm.sh` sources nvm.sh, which spends ~135 ms of EVERY shell
-# in nvm_auto -> nvm_ls -> nvm_resolve_local_alias just to activate the default
-# version -- and all that work achieves is putting one bin dir on $PATH. So put
-# it there directly and defer nvm.sh until an nvm command is actually typed.
-# Measured: 183 ms -> 1 ms for this file; interactive shell 314 ms -> ~95 ms.
+# Node: nvm was removed 2026-08-09 and replaced by fnm, which is initialised in
+# ~/.zshrc (interactive shells only -- `fnm env` mints a per-shell symlink dir
+# under /run/user/$UID/fnm_multishells, so running it for every non-interactive
+# zsh would be pure litter). Consequence, on purpose: NON-interactive shells get
+# pacman's /usr/bin/node, interactive ones get fnm's default.
 # See ~/Documents/claude/zsh-config-review.md
-export NVM_DIR="$HOME/.nvm"
-
-# `default` is an alias chain (default -> lts/* -> lts/krypton -> v24.18.0), so
-# follow it by reading the alias files rather than asking nvm to resolve it.
-() {
-  local v=default
-  local -i hops=0
-  while [[ -r $NVM_DIR/alias/$v ]] && (( hops++ < 10 )); do
-    v=$(<$NVM_DIR/alias/$v)
-  done
-  [[ -d $NVM_DIR/versions/node/$v/bin ]] && path=("$NVM_DIR/versions/node/$v/bin" $path)
-}
-
-# First `nvm ...` call loads the real nvm and re-dispatches to it. Note that
-# `nvm <Tab>` completion is unavailable until that has happened once.
-nvm() {
-  unfunction nvm
-  source /usr/share/nvm/nvm.sh
-  source /usr/share/nvm/bash_completion 2>/dev/null
-  nvm "$@"
-}

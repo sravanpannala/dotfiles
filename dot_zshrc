@@ -214,25 +214,49 @@ fi
 
 
 ## ── Language runtimes ──────────────────────────────────────────────────
-# nvm is loaded by ~/.zshenv (via /usr/share/nvm/init-nvm.sh, which sources
-# nvm.sh and its completions). It used to be sourced a second time here, which
-# cost an extra 0.28 s on every interactive shell for no effect — don't add it
-# back. `echo $NVM_DIR` / `type nvm` to confirm it's already there.
-
-# pyenv: REMOVED 2026-08-09 in favour of uv, which is now used for everything
-# Python. `pyenv init` cost 35 ms per shell to insert a shims dir that only
-# forwarded to the system interpreter anyway (`pyenv global` was `system`).
+# Node, via fnm — replaced nvm 2026-08-09. nvm was a ~4k-line shell script that
+# spent ~135 ms of every shell activating its default version; fnm is a Rust
+# binary and this whole eval measures 2 ms.
 #
-# ~/.pyenv is deliberately left on disk (966M, versions 3.9.13/3.12.12/3.13.12)
-# because Documents/Research/LG_Q1_Task1_2/.venv is built against
-# ~/.pyenv/versions/3.12.12 and would break if the tree were deleted. Venvs use
-# absolute paths, so they keep working without this init; only the shims are gone.
-# To restore temporarily:  export PYENV_ROOT=$HOME/.pyenv
-#                          path=($PYENV_ROOT/bin $path); eval "$(pyenv init - zsh)"
-# See ~/Documents/claude/zsh-config-review.md for the full removal recipe.
+# --use-on-cd installs a chpwd hook that runs `fnm use` whenever a directory has
+# a .node-version, .nvmrc or package.json, so per-project versions now switch by
+# themselves — the nvm setup never did that. It fires for the shell's starting
+# directory too, not only on later cds. FNM_RESOLVE_ENGINES defaults to on, so a
+# package.json "engines.node" range is honoured even with no version file.
+#
+# Deliberately NOT in .zshenv: `fnm env` mints a symlink dir per shell under
+# /run/user/$UID/fnm_multishells (that is how two shells hold different
+# versions), so non-interactive shells intentionally fall back to pacman's
+# /usr/bin/node. `fnm list` / `fnm default <v>` to manage versions.
+if command -v fnm >/dev/null; then
+  eval "$(fnm env --use-on-cd --shell zsh)"
+
+  # fnm's --use-on-cd hook only acts when it FINDS a version file, so a version
+  # picked up in one project stays active for the rest of the shell's life —
+  # cd from the node-22 project into an unrelated one and you silently keep 22.
+  # This second hook reverts to the default on the way out. It costs nothing in
+  # the common case: with no version file and nothing pinned it just returns.
+  _fnm_pinned=0
+  [[ -f .node-version || -f .nvmrc || -f package.json ]] && _fnm_pinned=1
+  _fnm_revert_hook() {
+    if [[ -f .node-version || -f .nvmrc || -f package.json ]]; then
+      _fnm_pinned=1
+    elif (( _fnm_pinned )); then
+      fnm use default --silent-if-unchanged
+      _fnm_pinned=0
+    fi
+  }
+  add-zsh-hook chpwd _fnm_revert_hook
+fi
+
+# pyenv: REMOVED 2026-08-09, uv does everything Python now. It cost 35 ms per
+# shell to insert a shims dir that only forwarded to the system interpreter
+# anyway (`pyenv global` was already `system`). Package and ~/.pyenv both gone;
+# the one venv that was built against it has been rebuilt with uv.
 
 # conda: `conda activate` needs the shell function, not just condabin on $PATH.
-# Sourced once — the file used to appear twice, costing 0.14 s per shell.
+# Sourced once — the file used to appear twice (the duplicate was ~1 ms, but the
+# second copy was unguarded and would abort this file on a host without conda).
 [[ -f /opt/miniconda3/etc/profile.d/conda.sh ]] && source /opt/miniconda3/etc/profile.d/conda.sh
 
 
