@@ -1,202 +1,268 @@
-## Path section
-# Set $PATH if ~/.local/bin exist
-if [ -d "$HOME/.local/bin" ]; then
-    export PATH=$HOME/.local/bin:$PATH
-fi
+# ~/.zshrc — interactive zsh configuration
+#
+# zsh reads these in order; keep each concern in the file that matches its scope:
+#
+#   .zshenv    EVERY zsh, including scripts and non-interactive ssh commands
+#              -> $PATH, nvm, ccache/icecream, GPGKEY
+#   .zprofile  login shells only  -> byobu auto-launch
+#   .zshrc     interactive shells (this file)
+#              -> prompt, completion, plugins, keybindings, interactive-only env
+#   .zsh_aliases  aliases and one-line functions (sourced from here)
+#
+# Section order in this file is load-order-sensitive. The three places it
+# actually matters are called out inline: compinit before the plugins,
+# `bindkey -e` before the plugins, and zsh-syntax-highlighting dead last.
 
-# eval "$(starship init zsh)"
-# function set_win_title(){
-    # echo -ne "\033]0; $USER@$HOST:${PWD/$HOME/~} \007"
-# }
-# precmd_functions+=(set_win_title)
-# eval "$(oh-my-posh --init --shell zsh --config ~/stoys.omp.json)"
-eval "$(starship init zsh)"
 
-## Plugins section: Enable fish style features
-# Use syntax highlighting
-source /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+## ── PATH ───────────────────────────────────────────────────────────────
+# The real PATH is built in ~/.zshenv. Because .zshenv runs for *every* zsh —
+# including every nested shell — its unconditional `export PATH=...:$PATH`
+# lines re-prepend the same directories each time a shell spawns a shell.
+# Measured before this line existed: ~/.local/bin appeared 7 times.
+#
+# `typeset -U` makes $path a unique array: zsh drops later duplicates and keeps
+# the first (= highest priority) occurrence, so precedence is unchanged.
+# This only cleans up interactive shells; the permanent fix is to guard the
+# prepends in ~/.zshenv.
+typeset -U path PATH
 
-# Use autosuggestion
-source /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh
+# ~/.local/bin is already added by .zshenv; kept here so an interactive shell
+# started with a hand-scrubbed environment still finds user scripts.
+[[ -d $HOME/.local/bin ]] && path=("$HOME/.local/bin" $path)
 
-# Use history substring search
-source /usr/share/zsh/plugins/zsh-history-substring-search/zsh-history-substring-search.zsh
+# kilo (Kilo Code CLI)
+[[ -d $HOME/.kilo/bin ]] && path=("$HOME/.kilo/bin" $path)
 
-# Use fzf
-source /usr/share/fzf/key-bindings.zsh
-source /usr/share/fzf/completion.zsh
 
-# Arch Linux command-not-found support, you must have package pkgfile installed
-# https://wiki.archlinux.org/index.php/Pkgfile#.22Command_not_found.22_hook
-[[ -e /usr/share/doc/pkgfile/command-not-found.zsh ]] && source /usr/share/doc/pkgfile/command-not-found.zsh
+## ── Shell options ──────────────────────────────────────────────────────
+setopt correct              # offer to fix mistyped command names
+setopt extendedglob         # ^ # ~ ( ) as glob operators; needed by the
+                            #   compinit cache check below ((#qN...) qualifiers)
+setopt rcexpandparam        # "$prefix$array" expands over every array element
+setopt nocheckjobs          # don't nag about running jobs on exit
+setopt numericglobsort      # file2 < file10 instead of file10 < file2
+setopt nobeep
+setopt interactive_comments # allow `# ...` comments when typed at the prompt
+unsetopt flow_control       # free Ctrl-S / Ctrl-Q (they froze the terminal)
+# setopt nocaseglob         # case-insensitive globbing
+# setopt completealiases    # complete the alias name, not what it expands to
+                            #   (left off on purpose: the _expand_alias
+                            #    completer below gives better behaviour)
 
-# Advanced command-not-found hook
-[[ -e /usr/share/doc/find-the-command/ftc.zsh ]] && source /usr/share/doc/find-the-command/ftc.zsh
-
-source ~/.zsh_aliases
-## Options section
-setopt correct                                                  # Auto correct mistakes
-setopt extendedglob                                             # Extended globbing. Allows using regular expressions with *
-# setopt nocaseglob                                               # Case insensitive globbing
-setopt rcexpandparam                                            # Array expension with parameters
-setopt nocheckjobs                                              # Don't warn about running processes when exiting
-setopt numericglobsort                                          # Sort filenames numerically when it makes sense
-setopt nobeep                                                   # No beep
-setopt appendhistory                                            # Immediately append history instead of overwriting
-setopt share_history
-setopt histignorealldups                                        # If a new command is a duplicate, remove the older one
-setopt autocd                                                   # if only directory path is entered, cd there.
-setopt auto_pushd
+# Directory navigation
+setopt autocd               # bare `..` or `/tmp` cds there
+setopt auto_pushd           # every cd pushes onto the dir stack -> `dirs -v`
 setopt pushd_ignore_dups
-setopt pushdminus
-# setopt completealiases
+setopt pushdminus           # `cd -2` counts back through the stack (not `cd +2`)
 
-# # Completion Garuda
+
+## ── History ────────────────────────────────────────────────────────────
+HISTFILE=~/.histfile
+HISTSIZE=50000              # events kept in memory for this session
+SAVEHIST=50000              # events written to $HISTFILE
+
+setopt share_history        # concurrent shells read/write the same history live
+setopt appendhistory        # append rather than truncate (implied by the above)
+setopt histignorealldups    # a repeated command deletes the older copy
+setopt hist_ignore_space    # a command typed with a leading space isn't saved
+setopt hist_reduce_blanks   # normalise whitespace before storing
+setopt extended_history     # store timestamp + duration per entry
+
+
+## ── Completion ─────────────────────────────────────────────────────────
+# ORDER: compinit must run BEFORE the plugin section. fzf's completion.zsh
+# rebinds Tab to fzf-completion and saves the previous binding as its fallback;
+# compinit also binds Tab. Running compinit second silently overwrote fzf's
+# binding, which is why `**<Tab>` did nothing for a long time.
 autoload -Uz compinit
-compinit
-# zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}'       # Case insensitive tab completion
-zstyle ':completion:*' rehash true                              # automatically find new executables in path
-zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"         # Colored completion (different colors for dirs/files/etc)
+
+# Plain `compinit` restats every directory in $fpath on every single shell
+# (~150 ms here). `-C` skips that scan and trusts the dump. Do the full scan
+# only if the dump is missing or older than 24h, so newly installed packages'
+# completions still get picked up within a day — or immediately if you run
+# `compinit` by hand after a big pacman run.
+_zcompdump=${ZDOTDIR:-$HOME}/.zcompdump
+if [[ -n $_zcompdump(#qNmh-24) ]]; then
+  compinit -C -d $_zcompdump
+else
+  compinit -d $_zcompdump
+fi
+unset _zcompdump
+
+# Lets completion functions written for bash be used from zsh (some vendored
+# tools ship bash-only completions).
+autoload -U +X bashcompinit && bashcompinit
+
+zstyle ':completion:*' rehash true              # notice newly installed binaries
+                                                #   without a manual `rehash`
+zstyle ':completion:*' menu select              # arrow-key menu on ambiguous match
+zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"   # colour matches like ls
 zstyle ':completion:*' completer _expand_alias _complete _ignored _approximate
-zstyle ':completion:*' menu select
+                                                # _expand_alias: Tab expands an
+                                                #   alias in place
+                                                # _approximate: typo-tolerant,
+                                                #   tried last since it's slow
 zstyle ':completion:*' select-prompt '%SScrolling active: current selection at %p%s'
 zstyle ':completion:*:descriptions' format '%U%F{cyan}%d%f%u'
+# zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}'   # case-insensitive Tab
 
-# Speed up completions
-zstyle ':completion:*' accept-exact '*(N)'
+# Cache slow completions (package lists etc.) on disk
+zstyle ':completion:*' accept-exact '*(N)'      # don't glob-search if the word
+                                                #   already names a real file
 zstyle ':completion:*' use-cache on
 zstyle ':completion:*' cache-path ~/.cache/zcache
 
-# automatically load bash completion functions
-autoload -U +X bashcompinit && bashcompinit
 
-HISTFILE=~/.histfile
-
-HISTSIZE=50000
-SAVEHIST=50000
+## ── Keymap ─────────────────────────────────────────────────────────────
+# ORDER: before the plugins. fzf's key-bindings.zsh installs Ctrl-R/Ctrl-T into
+# the *current* keymap, so choose the keymap first.
+bindkey -e                  # emacs keys (Ctrl-A/E/W/R...)
 
 
-## Keys
-# Use emacs key bindings
-bindkey -e
+## ── Plugins ────────────────────────────────────────────────────────────
+# ORDER within this block is fixed by upstream requirements:
+#   1. zsh-autosuggestions          — must load after compinit
+#   2. zsh-history-substring-search — defines the up/down search widgets bound below
+#   3. fzf                          — defines widgets, rebinds Tab
+#   4. zsh-syntax-highlighting      — MUST be last; it wraps every widget that
+#                                     already exists, so anything sourced after
+#                                     it loses highlighting.
+source /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh
+source /usr/share/zsh/plugins/zsh-history-substring-search/zsh-history-substring-search.zsh
+source /usr/share/fzf/key-bindings.zsh    # Ctrl-T files, Ctrl-R history, Alt-C cd
+source /usr/share/fzf/completion.zsh      # `**<Tab>` fuzzy completion trigger
+source /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 
-# [PageUp] - Up a line of history
-# up-line-or-history
-if [[ -n "${terminfo[kpp]}" ]]; then
-  bindkey -M emacs "${terminfo[kpp]}" up-line-or-history
-  bindkey -M viins "${terminfo[kpp]}" up-line-or-history
-  bindkey -M vicmd "${terminfo[kpp]}" up-line-or-history
-fi
-# [PageDown] - Down a line of history
-# down-line-or-history
-if [[ -n "${terminfo[knp]}" ]]; then
-  bindkey -M emacs "${terminfo[knp]}" down-line-or-history
-  bindkey -M viins "${terminfo[knp]}" down-line-or-history
-  bindkey -M vicmd "${terminfo[knp]}" down-line-or-history
-fi
+# "Command not found" helpers (Arch): pkgfile suggests the owning package,
+# find-the-command additionally offers to install/run it.
+# https://wiki.archlinux.org/index.php/Pkgfile#.22Command_not_found.22_hook
+[[ -e /usr/share/doc/pkgfile/command-not-found.zsh ]] && source /usr/share/doc/pkgfile/command-not-found.zsh
+[[ -e /usr/share/doc/find-the-command/ftc.zsh ]] && source /usr/share/doc/find-the-command/ftc.zsh
 
-# Start typing + [Up-Arrow] - fuzzy find history forward
-if [[ -n "${terminfo[kcuu1]}" ]]; then
-  # autoload -U up-line-or-beginning-search
-  # zle -N up-line-or-beginning-search
 
-  bindkey -M emacs "${terminfo[kcuu1]}" history-substring-search-up
-  bindkey -M viins "${terminfo[kcuu1]}" history-substring-search-up
-  bindkey -M vicmd "${terminfo[kcuu1]}" history-substring-search-up
-fi
-# Start typing + [Down-Arrow] - fuzzy find history backward
-if [[ -n "${terminfo[kcud1]}" ]]; then
-  autoload -U down-line-or-beginning-search
-  zle -N down-line-or-beginning-search
-
-  bindkey -M emacs "${terminfo[kcud1]}" history-substring-search-down
-  bindkey -M viins "${terminfo[kcud1]}" history-substring-search-down
-  bindkey -M vicmd "${terminfo[kcud1]}" history-substring-search-down
-fi
-
-# [Home] - Go to beginning of line
-if [[ -n "${terminfo[khome]}" ]]; then
-  bindkey -M emacs "${terminfo[khome]}" beginning-of-line
-  bindkey -M viins "${terminfo[khome]}" beginning-of-line
-  bindkey -M vicmd "${terminfo[khome]}" beginning-of-line
-fi
-# [End] - Go to end of line
-if [[ -n "${terminfo[kend]}" ]]; then
-  bindkey -M emacs "${terminfo[kend]}"  end-of-line
-  bindkey -M viins "${terminfo[kend]}"  end-of-line
-  bindkey -M vicmd "${terminfo[kend]}"  end-of-line
-fi
-
-# [Shift-Tab] - move through the completion menu backwards
-if [[ -n "${terminfo[kcbt]}" ]]; then
-  bindkey -M emacs "${terminfo[kcbt]}" reverse-menu-complete
-  bindkey -M viins "${terminfo[kcbt]}" reverse-menu-complete
-  bindkey -M vicmd "${terminfo[kcbt]}" reverse-menu-complete
-fi
-
-# [Backspace] - delete backward
-bindkey -M emacs '^?' backward-delete-char
-bindkey -M viins '^?' backward-delete-char
-bindkey -M vicmd '^?' backward-delete-char
-# [Delete] - delete forward
-if [[ -n "${terminfo[kdch1]}" ]]; then
-  bindkey -M emacs "${terminfo[kdch1]}" delete-char
-  bindkey -M viins "${terminfo[kdch1]}" delete-char
-  bindkey -M vicmd "${terminfo[kdch1]}" delete-char
-else
-  bindkey -M emacs "^[[3~" delete-char
-  bindkey -M viins "^[[3~" delete-char
-  bindkey -M vicmd "^[[3~" delete-char
-
-  bindkey -M emacs "^[3;5~" delete-char
-  bindkey -M viins "^[3;5~" delete-char
-  bindkey -M vicmd "^[3;5~" delete-char
-fi
-
-typeset -g -A key
+## ── Keybindings ────────────────────────────────────────────────────────
+# Terminals send different escape sequences depending on whether the keypad is
+# in "application mode". zsh's line editor turns it on per line, so ask terminfo
+# for the sequence and bind that, instead of hardcoding \e[A-style literals.
 if (( ${+terminfo[smkx]} && ${+terminfo[rmkx]} )); then
-	autoload -Uz add-zle-hook-widget
-	function zle_application_mode_start { echoti smkx }
-	function zle_application_mode_stop { echoti rmkx }
-	add-zle-hook-widget -Uz zle-line-init zle_application_mode_start
-	add-zle-hook-widget -Uz zle-line-finish zle_application_mode_stop
+  autoload -Uz add-zle-hook-widget
+  function zle_application_mode_start { echoti smkx }
+  function zle_application_mode_stop  { echoti rmkx }
+  add-zle-hook-widget -Uz zle-line-init   zle_application_mode_start
+  add-zle-hook-widget -Uz zle-line-finish zle_application_mode_stop
 fi
 
-# Control Left - go back a word
-key[Control-Left]="${terminfo[kLFT5]}"
-if [[ -n "${key[Control-Left]}"  ]]; then
-	bindkey -M emacs "${key[Control-Left]}"  backward-word
-	bindkey -M viins "${key[Control-Left]}"  backward-word
-	bindkey -M vicmd "${key[Control-Left]}"  backward-word
-fi
-
-# Control Left - go forward a word
-key[Control-Right]="${terminfo[kRIT5]}"
-if [[ -n "${key[Control-Right]}" ]]; then
-	bindkey -M emacs "${key[Control-Right]}" forward-word
-	bindkey -M viins "${key[Control-Right]}" forward-word
-	bindkey -M vicmd "${key[Control-Right]}" forward-word
-fi
-
-# Alt Left - go back a word
-key[Alt-Left]="${terminfo[kLFT3]}"
-if [[ -n "${key[Alt-Left]}"  ]]; then
-	bindkey -M emacs "${key[Alt-Left]}"  backward-word
-	bindkey -M viins "${key[Alt-Left]}"  backward-word
-	bindkey -M vicmd "${key[Alt-Left]}"  backward-word
-fi
-
-# Control Right - go forward a word
-key[Alt-Right]="${terminfo[kRIT3]}"
-if [[ -n "${key[Alt-Right]}" ]]; then
-	bindkey -M emacs "${key[Alt-Right]}" forward-word
-	bindkey -M viins "${key[Alt-Right]}" forward-word
-	bindkey -M vicmd "${key[Alt-Right]}" forward-word
-fi
-
-# zoxide bugfix temporary
-function z () {
-    __zoxide_z "$@"
+# Bind one sequence in all three keymaps at once, skipping it if the terminal
+# doesn't report that key (an empty $terminfo entry would otherwise bind "").
+# emacs is the active keymap; viins/vicmd are kept in sync so a later
+# `bindkey -v` doesn't lose these keys.
+bindkey-all() {
+  local seq=$1 widget=$2
+  [[ -n $seq ]] || return 0
+  bindkey -M emacs -- "$seq" "$widget"
+  bindkey -M viins -- "$seq" "$widget"
+  bindkey -M vicmd -- "$seq" "$widget"
 }
-eval "$(zoxide init zsh --no-cmd)"
 
+# History
+bindkey-all "${terminfo[kpp]}"   up-line-or-history             # PageUp
+bindkey-all "${terminfo[knp]}"   down-line-or-history           # PageDown
+# Type a prefix, then Up/Down to walk only the matching history entries
+# (widgets come from zsh-history-substring-search, sourced above).
+bindkey-all "${terminfo[kcuu1]}" history-substring-search-up    # Up
+bindkey-all "${terminfo[kcud1]}" history-substring-search-down  # Down
+# terminfo reports the *application mode* sequences (\eOA/\eOB). Bind the normal
+# mode ones too, so prefix search still works in terminals or multiplexers that
+# ignore smkx — otherwise Up silently falls back to plain up-line-or-history.
+bindkey-all '^[[A'               history-substring-search-up
+bindkey-all '^[[B'               history-substring-search-down
+
+# Line movement
+bindkey-all "${terminfo[khome]}" beginning-of-line              # Home
+bindkey-all "${terminfo[kend]}"  end-of-line                    # End
+bindkey-all "${terminfo[kLFT5]}" backward-word                  # Ctrl-Left
+bindkey-all "${terminfo[kRIT5]}" forward-word                   # Ctrl-Right
+bindkey-all "${terminfo[kLFT3]}" backward-word                  # Alt-Left
+bindkey-all "${terminfo[kRIT3]}" forward-word                   # Alt-Right
+
+# Deletion. Bind the literal \e[3~ as well as terminfo's kdch1: some terminals
+# report no kdch1 at all, and the two agree everywhere else.
+bindkey-all '^?'                 backward-delete-char           # Backspace
+bindkey-all "${terminfo[kdch1]}" delete-char                    # Delete
+bindkey-all '^[[3~'              delete-char
+
+# Completion menu
+bindkey-all "${terminfo[kcbt]}"  reverse-menu-complete          # Shift-Tab
+
+
+## ── Aliases and small functions ────────────────────────────────────────
+source ~/.zsh_aliases
+
+
+## ── Prompt and directory jumping ───────────────────────────────────────
+command -v starship >/dev/null && eval "$(starship init zsh)"
+
+# zoxide with --no-cmd defines only the internal __zoxide_* functions, so `z`
+# is wrapped by hand below. The wrapper exists because zoxide's own generated
+# `z` shadowed something; keeping it as a plain function also lets `zc` in
+# ~/.zsh_aliases call it.
+if command -v zoxide >/dev/null; then
+  eval "$(zoxide init zsh --no-cmd)"
+  function z  { __zoxide_z "$@" }
+  function zi { __zoxide_zi "$@" }   # interactive fzf picker over the database
+fi
+
+
+## ── Language runtimes ──────────────────────────────────────────────────
+# nvm is loaded by ~/.zshenv (via /usr/share/nvm/init-nvm.sh, which sources
+# nvm.sh and its completions). It used to be sourced a second time here, which
+# cost an extra 0.28 s on every interactive shell for no effect — don't add it
+# back. `echo $NVM_DIR` / `type nvm` to confirm it's already there.
+
+# pyenv. Note the interpreter is pinned to the system python (`pyenv global
+# system`) because pyenv's python3 lacks python-dbus, which broke waydroid.
+export PYENV_ROOT="$HOME/.pyenv"
+[[ -d $PYENV_ROOT/bin ]] && path=("$PYENV_ROOT/bin" $path)
+command -v pyenv >/dev/null && eval "$(pyenv init - zsh)"
+
+# conda: `conda activate` needs the shell function, not just condabin on $PATH.
+# Sourced once — the file used to appear twice, costing 0.14 s per shell.
+[[ -f /opt/miniconda3/etc/profile.d/conda.sh ]] && source /opt/miniconda3/etc/profile.d/conda.sh
+
+
+## ── GPU / PyTorch (Strix Halo, gfx1151) ────────────────────────────────
+# hipBLASLt is OFF by default in the ROCm PyTorch builds.
+# Measured on this machine: +16% fp16 / +22% bf16 GEMM, +4% transformer training.
+# See ~/Documents/ai/gpu/reports/strix-halo-gpu-capability.md
+export TORCH_BLAS_PREFER_HIPBLASLT=1
+# AOTriton flash/mem-efficient attention: measured +57-67% on transformer
+# training. Off by default because ROCm still marks it experimental.
+export TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL=1
+
+
+## ── Terminal / image previews ──────────────────────────────────────────
+# elio inline image previews. Over SSH the client's TERM_PROGRAM never arrives,
+# so elio can't auto-detect the terminal and disables images. This just
+# force-enables previews on an unrecognised terminal; it does not pick a backend.
+export ELIO_IMAGE_PREVIEWS=1
+
+# The byobu/tmux server keeps whatever environment it was first launched with.
+# If it was started from a local Konsole, KONSOLE_DBUS_* leaks into every pane
+# forever -- so an SSH client sees them too and elio guesses identity=Konsole,
+# then sends kitty direct-placement sequences WezTerm won't render. These vars
+# are meaningless in an SSH session, so drop them there.
+if [[ -n $SSH_CONNECTION ]]; then
+  unset KONSOLE_DBUS_SESSION KONSOLE_DBUS_SERVICE KONSOLE_DBUS_WINDOW \
+        KONSOLE_DBUS_ACTIVATION_COOKIE KONSOLE_VERSION
+
+  # Declare the real outer terminal. tmux overwrites TERM_PROGRAM with "tmux",
+  # and ssh never forwards the client's value, so elio falls back to the kitty
+  # graphics protocol -- which WezTerm only partly implements, hence its error
+  # notifications. WezTerm's supported backend in elio is iTerm2 inline.
+  # Only correct while every SSH client is WezTerm; revisit if that changes.
+  export TERM_PROGRAM=WezTerm
+fi
+
+
+## ── Claude Code ────────────────────────────────────────────────────────
+export ANTHROPIC_MODEL="claude-opus-5"

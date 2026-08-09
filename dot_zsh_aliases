@@ -37,7 +37,7 @@ alias rmpkg="rm -rf pkg src"
 alias rmrf="rm -rf"
 alias srmrf="sudo rm -rf"
 
-alias yay-db="yay -Y --gendb"
+alias yay-db="/usr/bin/yay -Y --gendb"   # yay-specific (-Y); paru has no equivalent, so use real yay
 alias yay-dev="yay -Syu --devel"
 alias yayrm="yay -Rs" 
 alias pacu="sudo pacman -U"
@@ -103,5 +103,16 @@ alias mirrora="sudo reflector --latest 50 --number 20 --sort age --save /etc/pac
 alias helpme='cht.sh --shell'
 alias pacdiff='sudo -H DIFFPROG=meld pacdiff'
 
-# Replace yay with paru if installed
-# [ ! -x /usr/bin/yay ] && [ -x /usr/bin/paru ] && alias yay='paru'
+# AUR helper: paru is primary; real yay kept installed as a backup (2026-07-04)
+alias yay='paru'             # typing `yay` runs paru
+alias yaybak='/usr/bin/yay'  # the real yay binary, under an alternate name
+
+# Waydroid: force system python3 (pyenv shim lacks python-dbus) (2026-07-05)
+alias waydroid='/usr/bin/python3 /usr/bin/waydroid'
+
+# MT7925 BT wedge recovery: reset btusb when Q20 drops (handle-3837 phantom) (2026-07-06)
+alias btfix='sudo systemctl stop bluetooth && sudo rmmod btusb && sleep 2 && sudo modprobe btusb && sleep 3 && sudo systemctl start bluetooth && echo "btusb reset done"'
+
+# zoxide jump + launch Claude Code in one shot (2026-07-28)
+# `zc notes` -> z notes && claude ; extra args pass through to claude
+zc() { if (( $# )); then z "$1" || return; shift; fi; claude "$@" }
