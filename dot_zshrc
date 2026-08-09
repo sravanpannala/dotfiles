@@ -133,6 +133,14 @@ source /usr/share/fzf/key-bindings.zsh    # Ctrl-T files, Ctrl-R history, Alt-C 
 source /usr/share/fzf/completion.zsh      # `**<Tab>` fuzzy completion trigger
 source /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 
+# Which highlighters run. The plugin defaults to (main) alone — `brackets` adds
+# rainbow-coloured matching (), [], {} by nesting depth and flags an unmatched
+# one in red, which catches a missing quote or paren before you hit Enter.
+# Set AFTER the source above on purpose: the array is re-read on every line, so
+# this order works and keeps the knob next to the plugin it configures.
+# Others available in highlighters/: cursor, line, pattern, regexp, root.
+ZSH_HIGHLIGHT_HIGHLIGHTERS=(main brackets)
+
 # "Command not found" helpers (Arch): pkgfile suggests the owning package,
 # find-the-command additionally offers to install/run it.
 # https://wiki.archlinux.org/index.php/Pkgfile#.22Command_not_found.22_hook
