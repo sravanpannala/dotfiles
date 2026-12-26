@@ -4,3 +4,10 @@
 
 [init]
 	defaultBranch = main
+[diff]
+	tool = nvimdiff
+[difftool]
+	prompt = false
+	trustExitCode = true
+[safe]
+	directory = *

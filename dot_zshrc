@@ -321,4 +321,75 @@ fi
 
 
 ## ── Claude Code ────────────────────────────────────────────────────────
-export ANTHROPIC_MODEL="claude-opus-5"
+# Default model lives in ~/.claude/settings.json ("model": "opus"; Fable is
+# session-opt-in via `claude --model fable` for planning/review sessions).
+# Do NOT set ANTHROPIC_MODEL here -- it outranks settings.json and makes that
+# setting inert (and makes runtime /model switches confusing).
+# CLAUDE_CODE_SUBAGENT_MODEL=opus moved to settings.json "env" (2026-09-07) so
+# systemd units and headless `claude -p` callers get the subagent floor too.
+
+# Auto session color (added 2026-09-23): there is no settings key for it, so a NEW interactive
+# session is started with `/color <c>` as its first input (local command, no API call). Main projects
+# have pinned colors (case below); other folders get red or blue at random. Only injected for bare `claude`
+# or `claude --model/--effort/--permission-mode X`; anything else (prompt, -p, -c, subcommands)
+# passes through untouched. `claude --resume <uuid>` / `-r <uuid>` (exactly that) gets the pinned color
+# only if the session has none stored (2026-10-10); the bare picker can't (session unknown until picked).
+# The cwd -> color table lives in ~/.local/bin/claude-color-for (shared with claude-restore).
+# CLAUDE_COLOR=<name> overrides, CLAUDE_COLOR=off disables. See claude-notes claude-session-color.md.
+claude() {
+  local a=("$@") i=1 c
+  if (( $# == 2 )) && [[ ($1 == --resume || $1 == -r) && $2 == [0-9a-f](#c8)-[0-9a-f](#c4)-[0-9a-f](#c4)-[0-9a-f](#c4)-[0-9a-f](#c12) ]]; then
+    [[ -z $(claude-color-for --stored "$2") ]] && c=${CLAUDE_COLOR:-$(claude-color-for "$PWD")}
+    [[ -n $c && $c != off ]] && { command claude "$@" "/color $c"; return; }
+    command claude "$@"; return
+  fi
+  while (( i <= $#a )); do
+    case "${a[i]}" in
+      --model|--effort|--permission-mode) (( i += 2 )) ;;
+      --dangerously-skip-permissions) (( i += 1 )) ;;
+      *) command claude "$@"; return ;;
+    esac
+  done
+  # Pinned color for the main projects, else red/blue at random (the two colors no project uses).
+  c=${CLAUDE_COLOR:-$(claude-color-for "$PWD")}
+  [[ $c == off ]] && { command claude "$@"; return; }
+  command claude "$@" "/color $c"
+}
+
+# --- agentic-llm helpers (added 2026-08-18, mirrors sra-yoga setup) ---
+# claude-local [model] : Claude Code -> local Ollama (Anthropic API, no proxy)
+# claude-gw    [model] : Claude Code -> LiteLLM gateway; /model sonnet=coder-fast, /model opus=coder-smart
+# claude-write [-e]    : writing tiers (writer / editor)
+# The gateway token is read from LiteLLM's config: this file is in a PUBLIC dotfiles repo, keep secrets out (2026-12-26)
+_claude_env_run() {
+  ANTHROPIC_API_KEY="" CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CODE_MAX_CONTEXT_TOKENS=65536 "$@"
+}
+claude-local() {
+  local m="${1:-qwen3-coder-next:latest}"; [ $# -gt 0 ] && shift
+  _claude_env_run env ANTHROPIC_BASE_URL="http://127.0.0.1:11434" ANTHROPIC_AUTH_TOKEN=ollama \
+    ANTHROPIC_MODEL="$m" ANTHROPIC_SMALL_FAST_MODEL="$m" claude "$@"
+}
+claude-gw() {
+  local m="${1:-coder-fast}"; [ $# -gt 0 ] && shift
+  _claude_env_run env ANTHROPIC_BASE_URL="http://127.0.0.1:4000" \
+    ANTHROPIC_AUTH_TOKEN="$(sed -n "s/^ *master_key: *//p" ~/.config/litellm/config.yaml | tr -d "\"'")" \
+    ANTHROPIC_MODEL="$m" ANTHROPIC_SMALL_FAST_MODEL="coder-fast" \
+    ANTHROPIC_DEFAULT_OPUS_MODEL="coder-smart" ANTHROPIC_DEFAULT_SONNET_MODEL="coder-fast" \
+    ANTHROPIC_DEFAULT_HAIKU_MODEL="coder-fast" claude "$@"
+}
+claude-write() {
+  local m=writer; [ "$1" = "-e" ] && { m=editor; shift; }
+  claude-gw "$m" "$@"
+}
+# --- end agentic-llm helpers ---
+
+# >>> juliaup initialize >>>
+
+# !! Contents within this block are managed by juliaup !!
+
+path=('/home/sradjoker/.juliaup/bin' $path)
+export PATH
+# Tab completion for juliaup and julia channel selection
+[ -f "/home/sradjoker/.julia/juliaup/completions/zsh.zsh" ] && source "/home/sradjoker/.julia/juliaup/completions/zsh.zsh"
+
+# <<< juliaup initialize <<<

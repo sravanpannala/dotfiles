@@ -1,0 +1,4 @@
+{{- /* The template writes the keys from the GitHub account; this computer accepts others too (Mac, iPad and more) and apply would remove them. */ -}}
+{{ if eq .chezmoi.hostname "sravan-strixhalo" -}}
+.ssh/authorized_keys
+{{ end -}}

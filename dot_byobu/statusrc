@@ -29,7 +29,10 @@
 
 # Default: depends on the distro (which is either auto-detected, either set
 # via $DISTRO)
-LOGO=""
+# EndeavourOS logo (Nerd Font nf-linux-endeavour U+F322) as a tricolor badge in the brand palette
+# (~/Documents/code/eos_site/brand): three tiles -- light-red #ff7f7f half-block, icon (white #ffffff) on
+# blue-violet #7f3fbf, tropical-indigo #7f7fff half-block. One glyph can't be multicolor in a terminal, hence the badge.
+LOGO="#[fg=#ff7f7f]▐#[bg=#7f3fbf,fg=#ffffff,bold]#[default]#[fg=#7f7fff]▌#[default] "
 
 # Abbreviate the release to N characters
 # By default, this is disabled.  But if you set RELEASE_ABBREVIATED=1
@@ -56,6 +59,10 @@ NETWORK_THRESHOLD=50
 
 # You can add an additional source of temperature here
 #MONITORED_TEMP=/proc/acpi/thermal_zone/THM0/temperature
+# CPU temp = k10temp Tctl (what wattop shows). Without this byobu takes the FIRST hwmon temp file in glob
+# order -- hwmon10 = the MT7925 wifi chip (~50C) -- not the CPU. Path goes through the k10temp driver
+# (glob expanded by byobu's unquoted loop) because hwmon numbers shift between boots / M.2 changes.
+MONITORED_TEMP=/sys/bus/pci/drivers/k10temp/*/hwmon/hwmon*/temp1_input
 
 # Default: C
 #TEMP=F
