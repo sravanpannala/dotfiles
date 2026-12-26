@@ -41,8 +41,59 @@ alias yay-db="/usr/bin/yay -Y --gendb"   # yay-specific (-Y); paru has no equiva
 alias yay-dev="yay -Syu --devel"
 alias yayrm="yay -Rs" 
 alias pacu="sudo pacman -U"
-alias ppl="sudo powerpill"
-alias updt="sudo pacman -Sy && sudo powerpill -Su && yay -Su --aur --devel"
+# Full system upgrade: repo + AUR in ONE paru transaction (CombinedUpgrade), --devel for the -git pkgs.
+#   updt          interactive
+#   updt -y       unattended: refuses --noconfirm unless the conflict dry-run is clean (2026-08-24 lesson)
+#   updt <flags>  extra paru flags pass through (e.g. updt --nocheck)
+# Retries once (arch.miffe.org stall is a known ritual), runs under systemd-inhibit, then reports
+# reboot-needed / .pacnew / orphans / failed units. powerpill dropped 2026-09-20 (unmaintained; pacman
+# has ParallelDownloads natively). Rationale + verdicts: claude-notes/system-update-tooling.md
+updt() {
+  emulate -L zsh
+  local -a args=(-Syu --devel)
+  local rc attempt
+  if [[ $1 == -y ]]; then
+    shift
+    print -P '%F{cyan}==> updt: conflict dry-run before --noconfirm%f'
+    sudo pacman -Sy >/dev/null || return 1
+    if echo n | sudo pacman -Su 2>&1 | grep -E 'are in conflict|breaks dependency|could not satisfy|^error:'; then
+      print -P '%F{red}==> conflicts found: run updt interactively%f'; return 1
+    fi
+    args+=(--noconfirm)
+  fi
+  for attempt in 1 2; do
+    systemd-inhibit --who=updt --why='system upgrade' paru "${args[@]}" "$@"; rc=$?
+    (( rc == 0 )) && break
+    (( attempt == 1 )) && print -P "%F{yellow}==> paru exited $rc, retrying once (mirror stall?)%f"
+  done
+  # PlasmaZones' KWin part must match KWin exactly: rebuild it after a KWin/Qt update (claude-notes plasmazones.md)
+  (( $+commands[plasmazones-build] )) &&
+    systemd-inhibit --who=updt --why='PlasmaZones rebuild' plasmazones-build --if-needed
+  # Okular's highlight-note patch: an official update replaces it, so build it again (claude-notes okular-highlight-note.md)
+  if (( rc == 0 && $+commands[okular-hlnote-build] )) && pacman -Q okular &>/dev/null; then
+    systemd-inhibit --who=updt --why='Okular rebuild' okular-hlnote-build ||
+      print -P '%F{red}==> Okular was not rebuilt: highlights will not open a note (see above)%f'
+  fi
+  updt-report
+  return $rc
+}
+# Post-update report (read-only; safe to run on its own at any time)
+updt-report() {
+  emulate -L zsh
+  print -P '\n%F{cyan}==> updt: post-update%f'
+  local running=$(uname -r) pkg=linux
+  [[ $running == *-lts ]] && { pkg=linux-lts; running=${running%-lts}; }
+  [[ $running == *-mainline ]] && { pkg=linux-mainline; running=${running%-mainline}; }
+  local installed=$(pacman -Q $pkg 2>/dev/null | awk '{print $2}')
+  [[ -n $installed && ${installed/.arch/-arch} != $running ]] &&
+    print -P "%F{red}   REBOOT: $pkg $installed installed, $(uname -r) running%f"
+  local pn=$(command pacdiff -o 2>/dev/null)
+  [[ -n $pn ]] && { print '   .pacnew to review (pacdiff alias; see pacnew-handling.md):'; print -- "$pn" | sed 's/^/     /'; }
+  local orph=$(pacman -Qtdq 2>/dev/null | wc -l)
+  (( orph )) && print "   orphans: $orph  (rmorph)"
+  systemctl --failed --no-legend 2>/dev/null | grep -v archcanary | sed 's/^/   failed unit: /'
+  return 0
+}
 
 alias drop-caches-yay='sudo paccache -rk3 && sudo paccache -ruk0 && yay -Sc --aur --noconfirm'
 alias drop-caches-paru='sudo paccache -rk3 && sudo paccache -ruk0 && paru -Sc --aur --noconfirm'
@@ -111,8 +162,32 @@ alias yaybak='/usr/bin/yay'  # the real yay binary, under an alternate name
 alias waydroid='/usr/bin/python3 /usr/bin/waydroid'
 
 # MT7925 BT wedge recovery: reset btusb when Q20 drops (handle-3837 phantom) (2026-07-06)
-alias btfix='sudo systemctl stop bluetooth && sudo rmmod btusb && sleep 2 && sudo modprobe btusb && sleep 3 && sudo systemctl start bluetooth && echo "btusb reset done"'
+alias btfix='sudo systemctl stop bluetooth && sudo rmmod btusb && sleep 2 && sudo modprobe btusb && sleep 3 && sudo systemctl start bluetooth && sleep 2 && bluetoothctl power on && echo "btusb reset done"'
 
 # zoxide jump + launch Claude Code in one shot (2026-07-28)
 # `zc notes` -> z notes && claude ; extra args pass through to claude
 zc() { if (( $# )); then z "$1" || return; shift; fi; claude "$@" }
+
+# same, but resume the last session in that project (2026-09-11)
+# `zcr notes` -> z notes && claude --resume ; extra args pass through to claude
+zcr() { if (( $# )); then z "$1" || return; shift; fi; claude --resume "$@" }
+
+# `commands` / `cmds` = list of the custom commands (~/Documents/claude/commands.md). With -p, pick one with the
+# arrow keys and get it on the prompt, not run; only the shell itself can put text there, hence a function.
+commands() {
+  [[ $1 == -p ]] || { command commands "$@"; return }
+  local pick; pick=$(command commands "$@") || return
+  [[ -z $pick ]] || print -rz -- "$pick"
+}
+cmds() { commands "$@" }
+
+# Mirror the Acer panel (61, master) onto the Dell panel (2) (2026-11-26)
+# `psync`    -> dry run, confirm, then apply + restart plasmashell
+# `psync -n` -> dry run only
+psync() {
+  local -x DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$UID/bus  # KDE bus, even from a sway/VNC pane
+  plasma-panel-sync -n 61 2 || return
+  [[ $1 == -n ]] && return
+  read -q "?Apply and restart plasmashell? [y/N] " || { echo; return 1 }
+  echo; plasma-panel-sync -r 61 2
+}
